@@ -1,0 +1,618 @@
+# =====================================================================
+#  Widget đếm ngược kỳ thi tốt nghiệp THPT 2027 cho Android
+#  Dán tệp này vào GitHub tại đường dẫn: .github/workflows/build.yml
+#  GitHub sẽ tự tạo ứng dụng và đưa tệp APK vào mục "Releases".
+#  Muốn đổi ngày thi: tìm dòng  c.set(2027, Calendar.JUNE, 11, 7, 30, 0);
+#  (và dòng "Ngày thi: 11/06/2027") rồi sửa, bấm Commit là có APK mới.
+# =====================================================================
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tạo mã nguồn ứng dụng
+        run: |
+          mkdir -p "$(dirname 'app/build.gradle')"
+          cat > 'app/build.gradle' <<'EOF_SRC'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'vn.thpt2027.countdown'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'vn.thpt2027.countdown'
+                  minSdk 21
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+                  encoding 'UTF-8'
+              }
+          }
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/AndroidManifest.xml')"
+          cat > 'app/src/main/AndroidManifest.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@drawable/ic_launcher"
+                  android:label="@string/app_name"
+                  android:theme="@style/AppTheme">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <receiver
+                      android:name=".CountdownWidget"
+                      android:exported="true"
+                      android:label="@string/widget_name">
+                      <intent-filter>
+                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                          <action android:name="android.intent.action.TIME_SET" />
+                          <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.appwidget.provider"
+                          android:resource="@xml/countdown_widget_info" />
+                  </receiver>
+              </application>
+          </manifest>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/java/vn/thpt2027/countdown/Countdown.java')"
+          cat > 'app/src/main/java/vn/thpt2027/countdown/Countdown.java' <<'EOF_SRC'
+          package vn.thpt2027.countdown;
+
+          import java.util.Calendar;
+          import java.util.TimeZone;
+
+          /** Thời gian còn lại đến kỳ thi (giờ Việt Nam). */
+          final class Countdown {
+              static final long DAY = 86400000L;
+              static final long EXAM;
+
+              static {
+                  // ĐỔI NGÀY THI Ở ĐÂY: năm, tháng, ngày, giờ, phút (giờ Việt Nam)
+                  Calendar c = Calendar.getInstance(TimeZone.getTimeZone("GMT+07:00"));
+                  c.clear();
+                  c.set(2027, Calendar.JUNE, 11, 7, 30, 0);
+                  EXAM = c.getTimeInMillis();
+              }
+
+              private Countdown() {}
+
+              static long msLeft(long now) {
+                  return Math.max(0L, EXAM - now);
+              }
+
+              static int daysLeft(long now) {
+                  return (int) (msLeft(now) / DAY);
+              }
+
+              /** Thời điểm số ngày giảm đi 1 (cộng thêm 1 phút cho chắc). */
+              static long nextChange(long now) {
+                  long ms = EXAM - now;
+                  if (ms <= 0) return now + DAY;
+                  long d = ms / DAY;
+                  return EXAM - d * DAY + 60000L;
+              }
+          }
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/java/vn/thpt2027/countdown/CountdownWidget.java')"
+          cat > 'app/src/main/java/vn/thpt2027/countdown/CountdownWidget.java' <<'EOF_SRC'
+          package vn.thpt2027.countdown;
+
+          import android.app.AlarmManager;
+          import android.app.PendingIntent;
+          import android.appwidget.AppWidgetManager;
+          import android.appwidget.AppWidgetProvider;
+          import android.content.ComponentName;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+          import android.util.TypedValue;
+          import android.widget.RemoteViews;
+
+          public class CountdownWidget extends AppWidgetProvider {
+              static final String ACTION_TICK = "vn.thpt2027.countdown.TICK";
+
+              @Override
+              public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+                  updateAll(context);
+              }
+
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  super.onReceive(context, intent);
+                  String action = intent.getAction();
+                  if (ACTION_TICK.equals(action)
+                          || Intent.ACTION_TIME_CHANGED.equals(action)
+                          || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+                      updateAll(context);
+                  }
+              }
+
+              @Override
+              public void onDisabled(Context context) {
+                  AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                  if (am != null) am.cancel(tickIntent(context));
+              }
+
+              static void updateAll(Context context) {
+                  AppWidgetManager manager = AppWidgetManager.getInstance(context);
+                  int[] ids = manager.getAppWidgetIds(new ComponentName(context, CountdownWidget.class));
+                  if (ids == null || ids.length == 0) return;
+
+                  long now = System.currentTimeMillis();
+                  int days = Countdown.daysLeft(now);
+
+                  RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget);
+                  views.setTextViewText(R.id.days, String.valueOf(days));
+                  views.setTextViewTextSize(R.id.days, TypedValue.COMPLEX_UNIT_SP, days > 99 ? 40 : 48);
+                  views.setTextViewText(R.id.label, context.getString(
+                          Countdown.msLeft(now) == 0 ? R.string.exam_today : R.string.days_label));
+
+                  Intent open = new Intent(context, MainActivity.class);
+                  PendingIntent openPi = PendingIntent.getActivity(context, 0, open, piFlags());
+                  views.setOnClickPendingIntent(R.id.root, openPi);
+
+                  manager.updateAppWidget(ids, views);
+                  schedule(context, Countdown.nextChange(now));
+              }
+
+              private static int piFlags() {
+                  int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                  if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+                  return flags;
+              }
+
+              private static PendingIntent tickIntent(Context context) {
+                  Intent i = new Intent(context, CountdownWidget.class);
+                  i.setAction(ACTION_TICK);
+                  return PendingIntent.getBroadcast(context, 1, i, piFlags());
+              }
+
+              private static void schedule(Context context, long at) {
+                  AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                  if (am == null) return;
+                  if (Build.VERSION.SDK_INT >= 23) {
+                      am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, tickIntent(context));
+                  } else {
+                      am.set(AlarmManager.RTC_WAKEUP, at, tickIntent(context));
+                  }
+              }
+          }
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/java/vn/thpt2027/countdown/MainActivity.java')"
+          cat > 'app/src/main/java/vn/thpt2027/countdown/MainActivity.java' <<'EOF_SRC'
+          package vn.thpt2027.countdown;
+
+          import android.app.Activity;
+          import android.appwidget.AppWidgetManager;
+          import android.content.ComponentName;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.TextView;
+
+          public class MainActivity extends Activity {
+              private TextView bigDays;
+              private TextView hms;
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private final Runnable tick = new Runnable() {
+                  @Override
+                  public void run() {
+                      render();
+                      handler.postDelayed(this, 1000);
+                  }
+              };
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  setContentView(R.layout.activity_main);
+                  bigDays = (TextView) findViewById(R.id.big_days);
+                  hms = (TextView) findViewById(R.id.hms);
+                  Button pin = (Button) findViewById(R.id.pin);
+
+                  boolean canPin = false;
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      final AppWidgetManager m = getSystemService(AppWidgetManager.class);
+                      if (m != null && m.isRequestPinAppWidgetSupported()) {
+                          canPin = true;
+                          pin.setOnClickListener(new View.OnClickListener() {
+                              @Override
+                              public void onClick(View v) {
+                                  m.requestPinAppWidget(
+                                          new ComponentName(MainActivity.this, CountdownWidget.class), null, null);
+                              }
+                          });
+                      }
+                  }
+                  if (!canPin) pin.setVisibility(View.GONE);
+
+                  CountdownWidget.updateAll(this);
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  handler.post(tick);
+                  CountdownWidget.updateAll(this);
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  handler.removeCallbacks(tick);
+              }
+
+              private void render() {
+                  long ms = Countdown.msLeft(System.currentTimeMillis());
+                  long d = ms / Countdown.DAY;
+                  int h = (int) ((ms / 3600000L) % 24);
+                  int m = (int) ((ms / 60000L) % 60);
+                  int s = (int) ((ms / 1000L) % 60);
+                  bigDays.setText(String.valueOf(d));
+                  hms.setText(getString(R.string.hms, h, m, s));
+              }
+          }
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/drawable-anydpi-v26/ic_launcher.xml')"
+          cat > 'app/src/main/res/drawable-anydpi-v26/ic_launcher.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/blue2" />
+              <foreground android:drawable="@drawable/ic_launcher_fg" />
+          </adaptive-icon>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/drawable/card_bg.xml')"
+          cat > 'app/src/main/res/drawable/card_bg.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#FFFFFF" />
+              <stroke android:width="1.5dp" android:color="@color/blue2" />
+              <corners android:radius="18dp" />
+          </shape>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/drawable/ic_launcher.xml')"
+          cat > 'app/src/main/res/drawable/ic_launcher.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp"
+              android:height="48dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#3D5FD9"
+                  android:pathData="M30,14h48a16,16 0,0 1,16 16v48a16,16 0,0 1,-16 16h-48a16,16 0,0 1,-16 -16v-48a16,16 0,0 1,16 -16z" />
+              <path
+                  android:fillColor="#FFFFFF"
+                  android:pathData="M38,36h32a4,4 0,0 1,4 4v32a4,4 0,0 1,-4 4h-32a4,4 0,0 1,-4 -4v-32a4,4 0,0 1,4 -4z" />
+              <path
+                  android:fillColor="#FF5A6E"
+                  android:pathData="M34,48h40v-8a4,4 0,0 0,-4 -4h-32a4,4 0,0 0,-4 4z" />
+              <path
+                  android:fillColor="#14235F"
+                  android:pathData="M43,31h5v10h-5z M60,31h5v10h-5z" />
+              <path
+                  android:strokeColor="#1F3A9E"
+                  android:strokeWidth="5"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:fillColor="#00000000"
+                  android:pathData="M44,61l6,6l14,-14" />
+          </vector>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/drawable/ic_launcher_fg.xml')"
+          cat > 'app/src/main/res/drawable/ic_launcher_fg.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#FFFFFF"
+                  android:pathData="M38,36h32a4,4 0,0 1,4 4v32a4,4 0,0 1,-4 4h-32a4,4 0,0 1,-4 -4v-32a4,4 0,0 1,4 -4z" />
+              <path
+                  android:fillColor="#FF5A6E"
+                  android:pathData="M34,48h40v-8a4,4 0,0 0,-4 -4h-32a4,4 0,0 0,-4 4z" />
+              <path
+                  android:fillColor="#14235F"
+                  android:pathData="M43,31h5v10h-5z M60,31h5v10h-5z" />
+              <path
+                  android:strokeColor="#1F3A9E"
+                  android:strokeWidth="5"
+                  android:strokeLineCap="round"
+                  android:strokeLineJoin="round"
+                  android:fillColor="#00000000"
+                  android:pathData="M44,61l6,6l14,-14" />
+          </vector>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/drawable/widget_bg.xml')"
+          cat > 'app/src/main/res/drawable/widget_bg.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#F7FFFFFF" />
+              <corners android:radius="26dp" />
+          </shape>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/layout/activity_main.xml')"
+          cat > 'app/src/main/res/layout/activity_main.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/bg"
+              android:fillViewport="true">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="20dp">
+
+                  <TextView
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:fontFamily="sans-serif-medium"
+                      android:text="@string/heading"
+                      android:textColor="@color/text"
+                      android:textSize="20sp"
+                      android:textStyle="bold" />
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="16dp"
+                      android:background="@drawable/card_bg"
+                      android:gravity="center_horizontal"
+                      android:orientation="vertical"
+                      android:padding="20dp">
+
+                      <TextView
+                          android:id="@+id/big_days"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:fontFamily="sans-serif-black"
+                          android:includeFontPadding="false"
+                          android:text="@string/days_placeholder"
+                          android:textColor="@color/blue"
+                          android:textSize="84sp" />
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:fontFamily="sans-serif-medium"
+                          android:letterSpacing="0.08"
+                          android:text="@string/days_label"
+                          android:textColor="@color/muted"
+                          android:textSize="16sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:id="@+id/hms"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="12dp"
+                          android:textColor="@color/blue"
+                          android:textSize="18sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="6dp"
+                          android:text="@string/exam_date"
+                          android:textColor="@color/muted"
+                          android:textSize="14sp" />
+                  </LinearLayout>
+
+                  <Button
+                      android:id="@+id/pin"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="16dp"
+                      android:backgroundTint="@color/blue2"
+                      android:text="@string/pin_widget"
+                      android:textColor="#FFFFFF"
+                      android:textSize="16sp" />
+
+                  <TextView
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="16dp"
+                      android:lineSpacingExtra="4dp"
+                      android:text="@string/howto"
+                      android:textColor="@color/text"
+                      android:textSize="15sp" />
+              </LinearLayout>
+          </ScrollView>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/layout/widget.xml')"
+          cat > 'app/src/main/res/layout/widget.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:id="@+id/root"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@drawable/widget_bg"
+              android:padding="8dp">
+
+              <LinearLayout
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_gravity="center"
+                  android:gravity="center_horizontal"
+                  android:orientation="vertical">
+
+                  <TextView
+                      android:id="@+id/title"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:fontFamily="sans-serif-medium"
+                      android:letterSpacing="0.06"
+                      android:text="@string/widget_title"
+                      android:textColor="#B31F3A9E"
+                      android:textSize="11sp"
+                      android:textStyle="bold" />
+
+                  <TextView
+                      android:id="@+id/days"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:fontFamily="sans-serif-black"
+                      android:includeFontPadding="false"
+                      android:text="@string/days_placeholder"
+                      android:textColor="#1F3A9E"
+                      android:textSize="48sp" />
+
+                  <TextView
+                      android:id="@+id/label"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:fontFamily="sans-serif-medium"
+                      android:letterSpacing="0.08"
+                      android:text="@string/days_label"
+                      android:textColor="#1F3A9E"
+                      android:textSize="13sp"
+                      android:textStyle="bold" />
+              </LinearLayout>
+          </FrameLayout>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/values/colors.xml')"
+          cat > 'app/src/main/res/values/colors.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="bg">#EDF2FB</color>
+              <color name="blue">#1F3A9E</color>
+              <color name="blue2">#3D5FD9</color>
+              <color name="text">#1C2440</color>
+              <color name="muted">#66708F</color>
+          </resources>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/values/strings.xml')"
+          cat > 'app/src/main/res/values/strings.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">THPT 2027</string>
+              <string name="widget_name">Đếm ngược THPT 2027</string>
+              <string name="widget_desc">Số ngày còn lại đến kỳ thi tốt nghiệp THPT 2027</string>
+              <string name="widget_title">THPT 2027</string>
+              <string name="days_label">NGÀY</string>
+              <string name="days_placeholder">—</string>
+              <string name="exam_today">HÔM NAY THI!</string>
+              <string name="heading">ĐƯỜNG TỚI KÌ THI TỐT NGHIỆP THPT NĂM 2027</string>
+              <string name="hms">%1$02d giờ · %2$02d phút · %3$02d giây</string>
+              <string name="exam_date">Ngày thi: 11/06/2027 (dự kiến)</string>
+              <string name="pin_widget">Thêm widget ra màn hình chính</string>
+              <string name="howto">Cách thêm widget thủ công:\n1. Nhấn giữ vào chỗ trống trên màn hình chính.\n2. Chọn Tiện ích (Widgets).\n3. Tìm \"THPT 2027\" và kéo ô vuông ra màn hình.\n\nWidget tự giảm 1 ngày mỗi ngày, không cần mở lại ứng dụng. Nếu số không đổi, vào Cài đặt → Ứng dụng → THPT 2027 → Pin và chọn Không hạn chế.</string>
+          </resources>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/values/themes.xml')"
+          cat > 'app/src/main/res/values/themes.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+                  <item name="android:statusBarColor">@color/blue</item>
+                  <item name="android:windowBackground">@color/bg</item>
+                  <item name="android:colorAccent">@color/blue2</item>
+              </style>
+          </resources>
+          EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/xml/countdown_widget_info.xml')"
+          cat > 'app/src/main/res/xml/countdown_widget_info.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:description="@string/widget_desc"
+              android:initialLayout="@layout/widget"
+              android:minWidth="110dp"
+              android:minHeight="110dp"
+              android:minResizeWidth="70dp"
+              android:minResizeHeight="70dp"
+              android:previewLayout="@layout/widget"
+              android:resizeMode="horizontal|vertical"
+              android:targetCellWidth="2"
+              android:targetCellHeight="2"
+              android:updatePeriodMillis="1800000"
+              android:widgetCategory="home_screen|keyguard" />
+          EOF_SRC
+          mkdir -p "$(dirname 'build.gradle')"
+          cat > 'build.gradle' <<'EOF_SRC'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF_SRC
+          mkdir -p "$(dirname 'gradle.properties')"
+          cat > 'gradle.properties' <<'EOF_SRC'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF_SRC
+          mkdir -p "$(dirname 'settings.gradle')"
+          cat > 'settings.gradle' <<'EOF_SRC'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "THPT2027Widget"
+          include ':app'
+          EOF_SRC
+
+      - name: Cài Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cài Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Đóng gói APK
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk THPT2027-Widget.apk
+
+      - name: Lưu APK (Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: THPT2027-Widget
+          path: THPT2027-Widget.apk
+
+      - name: Đăng APK lên Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: THPT 2027 Widget - bản ${{ github.run_number }}
+          body: Tải tệp THPT2027-Widget.apk bên dưới về điện thoại Android rồi mở để cài đặt.
+          files: THPT2027-Widget.apk
