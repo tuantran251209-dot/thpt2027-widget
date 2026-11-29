@@ -2,8 +2,11 @@
 #  Widget đếm ngược kỳ thi tốt nghiệp THPT 2027 cho Android
 #  Dán tệp này vào GitHub tại đường dẫn: .github/workflows/build.yml
 #  GitHub sẽ tự tạo ứng dụng và đưa tệp APK vào mục "Releases".
-#  Muốn đổi ngày thi: tìm dòng  c.set(2027, Calendar.JUNE, 11, 7, 30, 0);
-#  (và dòng "Ngày thi: 11/06/2027") rồi sửa, bấm Commit là có APK mới.
+#  Muốn đổi ngày thi: sửa 3 chỗ
+#    1) dòng  c.set(2027, Calendar.JUNE, 11, 7, 30, 0);
+#    2) chuỗi "Ngày thi 11/06/2027"      (widget_date)
+#    3) chuỗi "Ngày thi: 11/06/2027 (dự kiến)"  (exam_date)
+#  rồi bấm Commit là có APK mới.
 # =====================================================================
 name: Build APK
 
@@ -170,7 +173,7 @@ jobs:
 
                   RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget);
                   views.setTextViewText(R.id.days, String.valueOf(days));
-                  views.setTextViewTextSize(R.id.days, TypedValue.COMPLEX_UNIT_SP, days > 99 ? 40 : 48);
+                  views.setTextViewTextSize(R.id.days, TypedValue.COMPLEX_UNIT_SP, days > 99 ? 46 : 54);
                   views.setTextViewText(R.id.label, context.getString(
                           Countdown.msLeft(now) == 0 ? R.string.exam_today : R.string.days_label));
 
@@ -291,13 +294,26 @@ jobs:
               <foreground android:drawable="@drawable/ic_launcher_fg" />
           </adaptive-icon>
           EOF_SRC
+          mkdir -p "$(dirname 'app/src/main/res/drawable/bg_gradient.xml')"
+          cat > 'app/src/main/res/drawable/bg_gradient.xml' <<'EOF_SRC'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <gradient
+                  android:angle="270"
+                  android:startColor="#F8FAFF"
+                  android:endColor="#E7EDFC" />
+          </shape>
+          EOF_SRC
           mkdir -p "$(dirname 'app/src/main/res/drawable/card_bg.xml')"
           cat > 'app/src/main/res/drawable/card_bg.xml' <<'EOF_SRC'
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#FFFFFF" />
-              <stroke android:width="1.5dp" android:color="@color/blue2" />
-              <corners android:radius="18dp" />
+              <gradient
+                  android:angle="270"
+                  android:startColor="#F8FAFF"
+                  android:endColor="#E7EDFC" />
+              <stroke android:width="1.5dp" android:color="#B4C0F0" />
+              <corners android:radius="24dp" />
           </shape>
           EOF_SRC
           mkdir -p "$(dirname 'app/src/main/res/drawable/ic_launcher.xml')"
@@ -359,8 +375,12 @@ jobs:
           cat > 'app/src/main/res/drawable/widget_bg.xml' <<'EOF_SRC'
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#F7FFFFFF" />
-              <corners android:radius="26dp" />
+              <gradient
+                  android:angle="270"
+                  android:startColor="#F8FAFF"
+                  android:endColor="#E7EDFC" />
+              <stroke android:width="1.5dp" android:color="#B4C0F0" />
+              <corners android:radius="24dp" />
           </shape>
           EOF_SRC
           mkdir -p "$(dirname 'app/src/main/res/layout/activity_main.xml')"
@@ -369,7 +389,7 @@ jobs:
           <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
               android:layout_width="match_parent"
               android:layout_height="match_parent"
-              android:background="@color/bg"
+              android:background="@drawable/bg_gradient"
               android:fillViewport="true">
 
               <LinearLayout
@@ -383,7 +403,7 @@ jobs:
                       android:layout_height="wrap_content"
                       android:fontFamily="sans-serif-medium"
                       android:text="@string/heading"
-                      android:textColor="@color/text"
+                      android:textColor="@color/blue"
                       android:textSize="20sp"
                       android:textStyle="bold" />
 
@@ -410,9 +430,9 @@ jobs:
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
                           android:fontFamily="sans-serif-medium"
-                          android:letterSpacing="0.08"
+                          android:letterSpacing="0.05"
                           android:text="@string/days_label"
-                          android:textColor="@color/muted"
+                          android:textColor="@color/blue"
                           android:textSize="16sp"
                           android:textStyle="bold" />
 
@@ -430,7 +450,7 @@ jobs:
                           android:layout_height="wrap_content"
                           android:layout_marginTop="6dp"
                           android:text="@string/exam_date"
-                          android:textColor="@color/muted"
+                          android:textColor="#4A5FB5"
                           android:textSize="14sp" />
                   </LinearLayout>
 
@@ -463,7 +483,7 @@ jobs:
               android:layout_width="match_parent"
               android:layout_height="match_parent"
               android:background="@drawable/widget_bg"
-              android:padding="8dp">
+              android:padding="10dp">
 
               <LinearLayout
                   android:layout_width="wrap_content"
@@ -477,10 +497,9 @@ jobs:
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
                       android:fontFamily="sans-serif-medium"
-                      android:letterSpacing="0.06"
                       android:text="@string/widget_title"
-                      android:textColor="#B31F3A9E"
-                      android:textSize="11sp"
+                      android:textColor="#1F3A9E"
+                      android:textSize="12sp"
                       android:textStyle="bold" />
 
                   <TextView
@@ -491,18 +510,27 @@ jobs:
                       android:includeFontPadding="false"
                       android:text="@string/days_placeholder"
                       android:textColor="#1F3A9E"
-                      android:textSize="48sp" />
+                      android:textSize="50sp" />
 
                   <TextView
                       android:id="@+id/label"
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
                       android:fontFamily="sans-serif-medium"
-                      android:letterSpacing="0.08"
+                      android:letterSpacing="0.05"
                       android:text="@string/days_label"
                       android:textColor="#1F3A9E"
-                      android:textSize="13sp"
+                      android:textSize="14sp"
                       android:textStyle="bold" />
+
+                  <TextView
+                      android:id="@+id/date"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="4dp"
+                      android:text="@string/widget_date"
+                      android:textColor="#4A5FB5"
+                      android:textSize="11sp" />
               </LinearLayout>
           </FrameLayout>
           EOF_SRC
@@ -524,11 +552,12 @@ jobs:
               <string name="app_name">THPT 2027</string>
               <string name="widget_name">Đếm ngược THPT 2027</string>
               <string name="widget_desc">Số ngày còn lại đến kỳ thi tốt nghiệp THPT 2027</string>
-              <string name="widget_title">THPT 2027</string>
+              <string name="widget_title">KÌ THI TỐT NGHIỆP THPT 2027</string>
+              <string name="widget_date">Ngày thi 11/06/2027</string>
               <string name="days_label">NGÀY</string>
               <string name="days_placeholder">—</string>
               <string name="exam_today">HÔM NAY THI!</string>
-              <string name="heading">ĐƯỜNG TỚI KÌ THI TỐT NGHIỆP THPT NĂM 2027</string>
+              <string name="heading">KÌ THI TỐT NGHIỆP THPT 2027</string>
               <string name="hms">%1$02d giờ · %2$02d phút · %3$02d giây</string>
               <string name="exam_date">Ngày thi: 11/06/2027 (dự kiến)</string>
               <string name="pin_widget">Thêm widget ra màn hình chính</string>
@@ -552,13 +581,13 @@ jobs:
           <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
               android:description="@string/widget_desc"
               android:initialLayout="@layout/widget"
-              android:minWidth="110dp"
+              android:minWidth="180dp"
               android:minHeight="110dp"
-              android:minResizeWidth="70dp"
+              android:minResizeWidth="110dp"
               android:minResizeHeight="70dp"
               android:previewLayout="@layout/widget"
               android:resizeMode="horizontal|vertical"
-              android:targetCellWidth="2"
+              android:targetCellWidth="3"
               android:targetCellHeight="2"
               android:updatePeriodMillis="1800000"
               android:widgetCategory="home_screen|keyguard" />
