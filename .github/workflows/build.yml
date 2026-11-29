@@ -173,7 +173,7 @@ jobs:
 
                   RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget);
                   views.setTextViewText(R.id.days, String.valueOf(days));
-                  views.setTextViewTextSize(R.id.days, TypedValue.COMPLEX_UNIT_SP, days > 99 ? 56 : 66);
+                  views.setTextViewTextSize(R.id.days, TypedValue.COMPLEX_UNIT_SP, days > 99 ? 64 : 76);
                   views.setTextViewText(R.id.label, context.getString(
                           Countdown.msLeft(now) == 0 ? R.string.exam_today : R.string.days_label));
 
@@ -500,33 +500,8 @@ jobs:
                   android:gravity="center"
                   android:orientation="vertical">
 
-                  <TextClock
-                      android:id="@+id/clock"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:fontFamily="sans-serif-medium"
-                      android:format12Hour="HH:mm"
-                      android:format24Hour="HH:mm"
-                      android:includeFontPadding="false"
-                      android:textColor="#14235F"
-                      android:textSize="22sp"
-                      android:textStyle="bold" />
-
-                  <TextClock
-                      android:id="@+id/today"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="1dp"
-                      android:format12Hour="EEEE, dd/MM/yyyy"
-                      android:format24Hour="EEEE, dd/MM/yyyy"
-                      android:includeFontPadding="false"
-                      android:maxLines="1"
-                      android:textColor="#4A5FB5"
-                      android:textSize="11sp" />
-
                   <TextView
                       android:id="@+id/title"
-                      android:layout_marginTop="10dp"
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
                       android:fontFamily="sans-serif-medium"
@@ -553,7 +528,7 @@ jobs:
                       android:maxLines="1"
                       android:text="@string/days_placeholder"
                       android:textColor="#1F3A9E"
-                      android:textSize="66sp" />
+                      android:textSize="76sp" />
 
                   <TextView
                       android:id="@+id/label"
@@ -571,7 +546,7 @@ jobs:
                       android:id="@+id/date"
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
-                      android:layout_marginTop="8dp"
+                      android:layout_marginTop="12dp"
                       android:background="@drawable/date_pill"
                       android:paddingStart="12dp"
                       android:paddingTop="4dp"
